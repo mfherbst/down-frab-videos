@@ -109,7 +109,7 @@ def get_format_list(media_prefix):
         raise IOError(errorstring + ".")
 
     soup = wrap_bs4(req.content)
-    for link in soup.find_all('a'):
+    for link in soup.find_all('a', href=True):
         hreftext = link.get('href')
         if (hreftext.rfind("/") > 0) and hreftext[:-1] != "..":
             # is a valid media format since it contains a / and is not the parent
@@ -186,7 +186,7 @@ class media_url_builder:
 
         errors = False
         soup = wrap_bs4(req.content)
-        for link in soup.find_all('a'):
+        for link in soup.find_all('a', href=True):
             hreftext = link.get('href')
             if hreftext.rfind(".") > 0 and len(hreftext) > 5:
                 # is a valid media link since it contains a . and a -
@@ -279,6 +279,9 @@ class media_url_builder:
                                         + " in link \"" + link + "\".")
 
         for part in splitted[2:]:
+            if not part:
+                raise InvalidMediaPageError("invalid language code",
+                                            'Empty language code in link "' + link + '"')
             if part[0].isupper() or part[0].isdigit():
                 # We found an upper case or a number
                 # i.e. we found the title.
@@ -296,7 +299,7 @@ class media_url_builder:
                                             "a lower case character " + errormsg)
 
             # Language code remapping ... the VOC is really not consistent
-            lang_remap = {"chi": "zhn"}
+            lang_remap = {"chi": "zho"}
             if part in lang_remap:
                 part = lang_remap[part]
 
@@ -331,7 +334,6 @@ class media_url_builder:
            output dictionary outdict
         """
         splitted = link.split("-")
-        talkdict = {}
 
         if len(splitted) < 4:
             raise InvalidMediaPageError("failed to parse link",
@@ -340,11 +342,13 @@ class media_url_builder:
         # event-id-lang1-lang2-...-Title_format.extension
         try:
             talkid = int(splitted[1])
-            talkdict = outdict.setdefault(talkid, dict())
-            talkdict["talkid"] = talkid
         except ValueError:
             raise InvalidMediaPageError("invalid talkid", "Could not determine talkid "
                                         "in link: \"" + link + "\"")
+
+        # A skipped link must not leave an incomplete talk in the cache.
+        languages = media_url_builder.__parse_languages(link, splitted)
+        talkdict = outdict.setdefault(talkid, {"talkid": talkid})
 
         if splitted[0] != talkdict.setdefault("event", splitted[0]):
             raise InvalidMediaPageError("inconsistent information",
@@ -355,7 +359,6 @@ class media_url_builder:
                                         + talkdict["event"] + "\"")
 
         # Update the languages
-        languages = media_url_builder.__parse_languages(link, splitted)
         talkdict.setdefault("languages", set()).update(languages)
 
         # Join again to give the key in the langmap:
