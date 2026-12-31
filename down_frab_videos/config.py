@@ -131,7 +131,7 @@ class config:
                 "fahrplan": "https://fahrplan.events.ccc.de/congress/2026/fahrplan/",
                 "json_location": "https://api.events.ccc.de/congress/2026/schedule.json",
                 "media_prefix": "https://cdn.media.ccc.de/congress/2026",
-                "attachment_prefix": "https://cfp.cccv.de",
+                "attachment_prefix": "",
             },
             #
             # Find pretalx IDs at

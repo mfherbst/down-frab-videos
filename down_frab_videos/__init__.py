@@ -762,8 +762,12 @@ class lecture_downloader:
 
         # download attachments
         for att in lecture.get('attachments', []):
-            # build full url to file:
-            url = self.fahrplan_data.attachment_prefix + "/" + att['url']
+            if att['url'].startswith("http"):
+                # Assume valid url
+                url = att['url']
+            else:
+                # build full url to file:
+                url = self.fahrplan_data.attachment_prefix + "/" + att['url']
 
             if url.find("attachments/original/missing.png") != -1:
                 # marker file that the original attachment file has gone missing
@@ -771,7 +775,8 @@ class lecture_downloader:
 
             # download
             outfile = url[url.rfind("/")+1:]          # basename of the url
-            outfile = outfile[:outfile.rfind("?")]    # ignore the tailling ?..... stuff
+            if "?" in outfile:
+                outfile = outfile[:outfile.rfind("?")]    # ignore the tailling ?..... stuff
             ret = down_manag.download(url, folder=folder, out=outfile)
             if ret != 0:
                 print("Could not download attachment \"" + att['url'] + "\" to file \""
