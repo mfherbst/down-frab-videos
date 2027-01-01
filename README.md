@@ -45,6 +45,26 @@ down-frab-videos 6258 6450
 ```
 is usually more convenient.
 
+## Audio languages
+
+By default each format uses the file with the most audio tracks. Use
+`--language` with an ISO 639-1 or 639-3 code to request a particular track.
+For example, the first command requests English and the second requires
+English and German in the same file.
+
+```
+down-frab-videos --language en 6258
+down-frab-videos --language eng --language deu 6258
+```
+
+The downloader prefers an exact match, then the file with the fewest
+extra tracks. It downloads the existing file without removing tracks.
+If no file in a requested format contains all the languages, the downloader
+reports the available combinations, continues with other formats and adds
+the talk ID to the error log.
+
+## Configuration
+
 Some of the options configured via the command line can be set more permanently via
 a configuration file as well.
 To get started with this you should dump the defaults using

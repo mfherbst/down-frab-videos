@@ -376,6 +376,20 @@ class media_url_builder:
             "url": self.media_prefix + "/" + self.video_format + "/" + link
         }
 
+    @staticmethod
+    def language_code(code):
+        """Convert an ISO 639-1 or 639-3 command line argument to ISO 639-3."""
+        key3 = media_url_builder.__determine_iso_639_3_key()
+        key = media_url_builder.__determine_iso_639_1_key() if len(code) == 2 else key3
+        try:
+            language = pycountry.languages.get(**{key: code.lower()})
+        except KeyError:
+            language = None
+        if language is None:
+            raise argparse.ArgumentTypeError(
+                "Unknown ISO 639-1 or 639-3 language code: " + code)
+        return getattr(language, key3)
+
     def get_languages(self, talkid):
         """
         Get a set of ISO 639-3 language codes for which audio tracks exist for this
@@ -394,10 +408,9 @@ class media_url_builder:
         """
         Get the media url from the talkid
 
-        lang:  A list of ISO 639-3 language codes (as strings), which should be
-               contained as the audio tracks of the file.
-               Examples are "[deu]" or "[deu,eng]". For a list of available languages
-               for this file, see the returned values of the function get_languages()
+        language: A list of ISO 639-3 codes, e.g. ["deu", "eng"]. Select a
+               single file containing all requested languages, preferring
+               the one with the fewest additional audio tracks.
 
                The option also understands the special value "ALL", which returns the
                url of the file with the most audio tracks.
@@ -416,9 +429,18 @@ class media_url_builder:
                 if len(key) > len(longestkey):
                     longestkey = key
             return langmap[longestkey]["url"]
-        else:
-            # TODO implement
-            raise InvalidLanguagesError("Not yet implemented")
+
+        requested = {language} if isinstance(language, str) else set(language)
+        matches = (key for key in langmap
+                   if requested.issubset(langmap[key]["languages"]))
+        best = min(matches, key=lambda key: (len(langmap[key]["languages"]), key),
+                   default=None)
+        if not requested or best is None:
+            raise InvalidLanguagesError(
+                "No " + self.video_format + " file contains all of " +
+                ", ".join(sorted(requested)) + ". Available: " +
+                ", ".join(sorted(langmap)))
+        return langmap[best]["url"]
 
 
 class fahrplan_data:
@@ -586,6 +608,7 @@ class download_manager:
                     n_dash = int(pbar_width * sum_data_size / total_data_size)
                     sys.stdout.write("\r   ["+"="*n_dash + " " * (pbar_width-n_dash)+"]")
                     sys.stdout.flush()
+        return 0 if response.ok else 1
 
     def is_method_available(self, method):
         """Check whether the provided download method is available."""
@@ -698,7 +721,7 @@ class lecture_downloader:
 
         return ret
 
-    def download(self, talkid):
+    def download(self, talkid, language="ALL"):
         """
         Download the data assoicatied with a talk.
 
@@ -740,6 +763,7 @@ class lecture_downloader:
             f.write(self.info_text(lecture["id"]).encode("utf-8"))
 
         had_errors = False
+        language_errors = []
 
         # Download manager object:
         down_manag = download_manager()
@@ -747,7 +771,7 @@ class lecture_downloader:
         # download all media files:
         for builder in self.media_url_builders:
             try:
-                url = builder.get_url(lecture["id"])
+                url = builder.get_url(lecture["id"], language)
 
                 # TODO this is not ideal, do this with exceptions
                 ret = down_manag.download(url, folder=folder)
@@ -755,6 +779,8 @@ class lecture_downloader:
                     print("Could not download media file \"" + url + "\".")
                     had_errors = True
 
+            except InvalidLanguagesError as e:
+                language_errors.append(str(e))
             except UnknownTalkIdError:
                 print("Could not download format \"" + builder.video_format +
                       "\" for talkid \"" + str(talkid) + "\".")
@@ -785,6 +811,8 @@ class lecture_downloader:
 
         # TODO go through links and download them if there are of a certain mime type
 
+        if language_errors:
+            raise InvalidLanguagesError("; ".join(language_errors))
         if had_errors:
             raise UnknownTalkIdError(str(talkid))
 
@@ -924,6 +952,11 @@ def add_args_to_parser(parser):
                         "preference in the config file, try --list-formats to list the "
                         "available formats for the selected event. May be given multiple "
                         "times to specify more than one format to download.")
+    parser.add_argument("--language", metavar="code", action="append",
+                        type=media_url_builder.language_code,
+                        help="Require an audio language (ISO 639-1 or 639-3, e.g. "
+                        "en or eng). Repeat to require multiple tracks in one file. "
+                        "By default the file with the most tracks is downloaded.")
 
     # downloading:
     parser.add_argument("-i", "--input-file",
@@ -1162,7 +1195,7 @@ def main():
         barrier = timebarrier(args.mindelay)
 
         try:
-            downloader.download(talkid)
+            downloader.download(talkid, language=args.language or "ALL")
         except UnknownTalkIdError as e:
             print("TalkId erroneous or unknown: " + str(e))
             errlog.log(str(talkid))
@@ -1171,7 +1204,7 @@ def main():
                   + ": " + str(e))
             errlog.log(str(talkid))
         except InvalidLanguagesError as e:
-            print("Found invalid language codes for TalkId "
+            print("Could not select audio languages for TalkId "
                   + str(talkid) + ": " + str(e))
             errlog.log(str(talkid))
         del barrier
